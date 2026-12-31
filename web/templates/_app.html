@@ -1,0 +1,100 @@
+{{define "rst"}}<span class="st r-{{.}}">{{if eq . "queued"}}In the queue{{else if eq . "starting"}}Starting{{else if eq . "running"}}On the road{{else if eq . "done"}}Done{{else if eq . "expired"}}Time was up{{else if eq . "lost"}}Machine lost{{else if eq . "stopped"}}Stopped{{else}}Failed{{end}}</span>{{end}}
+{{define "vst"}}{{if eq .status "done"}}<span class="st v-{{.verdict}}">{{if eq .verdict "done"}}Read{{else if eq .verdict "robots"}}Not allowed by robots.txt{{else if eq .verdict "person"}}Asks for a person{{else if eq .verdict "refused"}}Refused{{else}}Failed{{end}}</span>{{else}}<span class="st r-queued">{{if eq .status "filling"}}The model is reading{{else}}Waiting{{end}}</span>{{end}}{{end}}
+{{define "cst"}}<span class="st c-{{.}}">{{if eq . "planning"}}Making a plan{{else if eq . "planned"}}Plan is ready{{else if eq . "running"}}Reading{{else if eq . "paused"}}Paused{{else if eq . "done"}}Finished{{else if eq . "stopped"}}Stopped{{else}}Failed{{end}}</span>{{end}}
+{{define "rank"}}<div class="rank">{{range .Busy}}<a class="cab{{if .held_by}} held{{end}}{{if eq (.S "status") "starting"}} soon{{end}}" href="{{if eq (.S "kind") "page"}}/app/pages{{else}}/app/sessions/{{.id}}{{end}}"><i class="sign">{{if .held_by}}person{{else if eq (.S "kind") "page"}}page{{else}}{{.id}}{{end}}</i><b dir="auto">{{.purpose}}</b><progress max="100" value="{{.gone}}" aria-label="Time used"></progress></a>{{end}}{{range .Slots}}<span class="cab free"><i class="sign">free</i></span>{{end}}</div>{{end}}
+{{define "sites"}}{{if .}}{{range $i,$x := .}}{{if $i}}, {{end}}<bdi>{{$x}}</bdi>{{end}}{{else}}every public site{{end}}{{end}}
+{{define "extradocs"}}<h2>Ask for a browser</h2><pre>curl -X POST "{{.Base}}/api/v1/sessions" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"purpose": "Check the shop", "minutes": 5, "sites": ["*.example.com", "example.com"],
+       "width": 1280, "height": 800, "language": "de-DE", "timezone": "Europe/Berlin", "wait": 30}'</pre><p>Only <code>purpose</code> is required. The answer has the <code>id</code>, the <code>status</code>, and two addresses for your program: <code>ticket_url</code> works without a key and is shown once, <code>connect</code> works with your key as a header. <code>wait</code> holds the answer until the browser runs, for up to 60 seconds.</p>
+<div class="scroll"><table><tr><th>Field</th><th>Meaning</th></tr><tr><td><code>minutes</code></td><td>Longest time, 1 to 240, or what the purpose allows. 10 if you leave it out.</td></tr><tr><td><code>sites</code></td><td>Sites the browser may open, with everything a page loads. Empty means every public site.</td></tr><tr><td><code>downloads</code></td><td><code>true</code> keeps files of up to 5 MB in the record.</td></tr><tr><td><code>record</code></td><td><code>false</code> keeps no pictures. Requests and commands are always written down.</td></tr><tr><td><code>stay</code></td><td><code>true</code> keeps the browser open when your program disconnects. Otherwise it closes after 10 seconds.</td></tr><tr><td><code>profile</code></td><td>The number of a profile whose sign-in the session gets.</td></tr><tr><td><code>save_profile</code></td><td><code>true</code> keeps changed cookies in the profile.</td></tr><tr><td><code>url</code></td><td>A page that is open at the start.</td></tr></table></div>
+<h2>Connect Puppeteer</h2><pre>import puppeteer from 'puppeteer-core';
+
+const r = await fetch('{{.Base}}/api/v1/sessions', {
+  method: 'POST',
+  headers: { Authorization: 'Bearer ' + process.env.API_KEY, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ purpose: 'Check the shop', wait: 30 }),
+});
+const { ticket_url } = await r.json();
+
+const browser = await puppeteer.connect({ browserWSEndpoint: ticket_url, defaultViewport: null });
+const page = await browser.newPage();
+await page.goto('{{.Base}}/practice/lamps');
+console.log(await page.title());
+await browser.close();</pre><h2>Connect Playwright</h2><pre>import { chromium } from 'playwright-core';
+
+const browser = await chromium.connectOverCDP(ticket_url);
+const page = await browser.contexts()[0].newPage();
+await page.goto('{{.Base}}/practice/lamps');
+console.log(await page.title());
+await browser.close();</pre><p>Up to four programs can share a session. In Puppeteer, <code>browser.close()</code> ends the session at once. In Playwright it disconnects, and the browser closes ten seconds later, unless you asked for <code>stay</code>.</p>
+<h2>What is refused in the protocol</h2><p>A program gets the commands for pages, input, network, emulation, DOM, scripts and pictures. These are answered with an error: addresses other than <code>http</code> and <code>https</code>, paths of files on the machine, downloads into a folder of your choice, a proxy or another user agent without the robot's name, reading the cookies of a profile, commands for the machine or other sessions, and everything Chrome adds in the future until it has been looked at. The full list is in <code>internal/cdp/filter.go</code>.</p>
+<h2>Follow and stop a session</h2><pre>curl "{{.Base}}/api/v1/sessions?status=done" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/sessions/1" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/sessions/1/lines?after=0" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/sessions/1/pictures" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/sessions/1/record.zip" -o record.zip \
+  -H "Authorization: Bearer $API_KEY"
+
+curl -X POST "{{.Base}}/api/v1/sessions/SESSION_ID/stop" \
+  -H "Authorization: Bearer $API_KEY"</pre><p>A session is <code>queued</code>, <code>starting</code>, <code>running</code>, <code>done</code>, <code>failed</code>, <code>expired</code>, <code>lost</code> or <code>stopped</code>.</p>
+<h2>Files</h2><pre>curl -X POST "{{.Base}}/api/v1/sessions/SESSION_ID/files?name=list.csv" \
+  -H "Authorization: Bearer $API_KEY" \
+  --data-binary @list.csv
+
+curl "{{.Base}}/api/v1/sessions/1/files" \
+  -H "Authorization: Bearer $API_KEY"</pre><p>After that, <code>setInputFiles('list.csv')</code> or <code>uploadFile('list.csv')</code> finds the file by its name. Programs cannot name other files of the machine. Downloads appear in the same list and are fetched from <code>/files/FILE_ID</code>.</p>
+<h2>Ask a person</h2><pre>curl -X POST "{{.Base}}/api/v1/sessions/SESSION_ID/ask" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"kind": "sign-in", "question": "Please sign in to the shop, then give the page back."}'
+
+curl "{{.Base}}/api/v1/sessions/SESSION_ID/ask?wait=60" \
+  -H "Authorization: Bearer $API_KEY"</pre><p><code>kind</code> is <code>question</code>, <code>sign-in</code> or <code>check</code>. The second call waits up to 60 seconds. <code>status</code> becomes <code>answered</code>, <code>refused</code> or <code>closed</code>, and <code>answer</code> has the words of the person. While a person has the page, commands of your program wait.</p>
+<h2>Read one page</h2><pre>curl -X POST "{{.Base}}/api/v1/pages" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "{{.Base}}/practice/lamps/2", "want": ["markdown", "links", "picture"],
+       "fields": {"name": "h1", "price": ".price"}}'</pre><p><code>want</code> can have <code>markdown</code>, <code>text</code>, <code>html</code>, <code>links</code>, <code>picture</code> and <code>pdf</code>. A field is a CSS selector; <code>a.more@href</code> takes an attribute, and a name such as <code>prices[]</code> with <code>.price[]</code> takes all of them. <code>selector</code> keeps one part of the page, <code>wait_for</code> waits for an element, <code>max_age</code> is the age in seconds at which a stored result is still good (300 if you leave it out, 0 for a fresh one).</p><p><code>verdict</code> is <code>done</code>, <code>robots</code> (robots.txt does not allow it), <code>person</code> (a sign-in, a payment or a check for robots), <code>refused</code> (a private address or a closed site) or <code>failed</code>. After 60 seconds you get <code>202</code>, and the page is ready later at <code>/api/v1/pages/PAGE_ID</code>.</p>
+<h2>Values found by a model</h2><pre>curl -X POST "{{.Base}}/api/v1/pages" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "{{.Base}}/practice/lamps/2", "fill": {"stock": "How many are left"}}'</pre><p>Only this needs a connected model. <code>filled.values</code> has values that stand in the text of the page word for word, <code>filled.unproven</code> the names for which the model said something else.</p>
+<h2>Crawls</h2><pre>curl -X POST "{{.Base}}/api/v1/crawls" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "{{.Base}}/practice", "basis": "own", "purpose": "Copy of our shop",
+       "most": 20, "depth": 2, "pace": 2, "below": "/practice", "start": false}'
+
+curl "{{.Base}}/api/v1/crawls/1" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl -X POST "{{.Base}}/api/v1/crawls/CRAWL_ID/start" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/crawls/1/pages.zip" -o pages.zip \
+  -H "Authorization: Bearer $API_KEY"</pre><p><code>basis</code> says why you may read the site: <code>own</code>, <code>permission</code> or <code>public</code>. With <code>public</code>, a crawl reads up to 100 pages with at least 5 seconds between them. The first answer is a plan. Look at it, then use <code>start</code>, <code>pause</code> or <code>stop</code>.</p>
+<h2>Watches, profiles, machines, alarms</h2><pre>curl "{{.Base}}/api/v1/watches" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/watches/1" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/profiles" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/machines" \
+  -H "Authorization: Bearer $API_KEY"
+
+curl "{{.Base}}/api/v1/alarms" \
+  -H "Authorization: Bearer $API_KEY"</pre><p>A watch answers with the lines that are new and gone between two states; choose them with <code>?from=</code> and <code>?to=</code>. These are read-only. Watches and profiles are made in the panel, because a profile needs a person who signs in. Cookies are never part of an answer.</p>
+<h2>The line of a machine</h2><p>Machines connect to <code>/api/v1/stand/line</code> with a token of their own. API keys do not work there, and tokens of machines do not work here. The messages are described in <code>internal/wire/wire.go</code>.</p>{{end}}
